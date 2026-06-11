@@ -1,5 +1,5 @@
 import React from 'react';
-import type { HistoryEntry } from '../../engine/editorHistory';
+import type { HistoryEntry } from '../../engine/editorHistoryTypes';
 
 interface HistoryPanelProps {
   entries: HistoryEntry[];

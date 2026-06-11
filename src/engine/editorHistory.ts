@@ -1,32 +1,6 @@
-import type { BlockType, CellType, Direction, Position } from './types';
+import type { EditorSnapshot, HistoryEntry, HistoryManager } from './editorHistoryTypes';
 
-export interface EditorSnapshot {
-  name: string;
-  description: string;
-  difficulty: number;
-  width: number;
-  height: number;
-  grid: CellType[][];
-  start: Position;
-  startDirection: Direction;
-  goal: Position;
-  stars: Position[];
-  allowedBlocks: BlockType[];
-  hint: string;
-}
-
-export interface HistoryEntry {
-  id: number;
-  timestamp: number;
-  label: string;
-  icon: string;
-  snapshot: EditorSnapshot;
-}
-
-export interface HistoryState {
-  entries: HistoryEntry[];
-  currentIndex: number;
-}
+export type { EditorSnapshot, HistoryEntry, HistoryManager } from './editorHistoryTypes';
 
 export function deepCloneSnapshot(snapshot: EditorSnapshot): EditorSnapshot {
   return {
@@ -39,7 +13,7 @@ export function deepCloneSnapshot(snapshot: EditorSnapshot): EditorSnapshot {
   };
 }
 
-export function createHistoryManager(initialSnapshot: EditorSnapshot, maxHistory = 100) {
+export function createHistoryManager(initialSnapshot: EditorSnapshot, maxHistory = 100): HistoryManager {
   let _entries: HistoryEntry[] = [
     {
       id: 0,
@@ -126,14 +100,14 @@ export function createHistoryManager(initialSnapshot: EditorSnapshot, maxHistory
       return deepCloneSnapshot(_entries[_currentIndex].snapshot);
     },
 
-    reset(initialSnapshot: EditorSnapshot) {
+    reset(newInitialSnapshot: EditorSnapshot) {
       _entries = [
         {
           id: 0,
           timestamp: Date.now(),
           label: '初始状态',
           icon: '📋',
-          snapshot: deepCloneSnapshot(initialSnapshot),
+          snapshot: deepCloneSnapshot(newInitialSnapshot),
         },
       ];
       _currentIndex = 0;
@@ -147,5 +121,3 @@ export function createHistoryManager(initialSnapshot: EditorSnapshot, maxHistory
     },
   };
 }
-
-export type HistoryManager = ReturnType<typeof createHistoryManager>;

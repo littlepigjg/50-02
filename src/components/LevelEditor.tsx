@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import type { BlockType, Direction, EditorTool, Level, Position } from '../engine/types';
+import type { BlockType, Direction, EditorTool, Level } from '../engine/types';
 import { validateLevel } from '../engine/GameEngine';
 import { BLOCK_CONFIGS } from '../engine/blocks';
 import {
@@ -14,12 +14,8 @@ import {
   handleEditorToolClick,
   resizeEditorGrid,
 } from '../engine/gridEditor';
-import {
-  createHistoryManager,
-  type EditorSnapshot,
-  type HistoryManager,
-  type HistoryEntry,
-} from '../engine/editorHistory';
+import { useEditorHistory } from '../hooks/useEditorHistory';
+import type { EditorSnapshot } from '../engine/editorHistoryTypes';
 import { EditorGrid } from './editor/EditorGrid';
 import { EditorToolbar } from './editor/EditorToolbar';
 import { HistoryPanel } from './editor/HistoryPanel';
@@ -49,58 +45,30 @@ const ALL_BLOCK_TYPES: BlockType[] = [
   'callFunction',
 ];
 
-function makeInitialSnapshot(editLevel?: Level): EditorSnapshot {
-  const width = editLevel?.width || 8;
-  const height = editLevel?.height || 8;
-  return {
-    name: editLevel?.name || '我的关卡',
-    description: editLevel?.description || '',
-    difficulty: editLevel?.difficulty || 3,
-    width,
-    height,
-    grid: editLevel?.grid || resizeEditorGrid([], 0, 0, width, height),
-    start: editLevel?.start || { x: 0, y: 0 },
-    startDirection: editLevel?.startDirection || 1,
-    goal: editLevel?.goal || { x: 7, y: 7 },
-    stars: editLevel?.stars || [],
-    allowedBlocks: editLevel?.allowedBlocks || ALL_BLOCK_TYPES,
-    hint: editLevel?.hint || '',
-  };
-}
-
 export const LevelEditor: React.FC<LevelEditorProps> = ({
   onBack,
   onPlayLevel,
   editLevel,
 }) => {
-  const initialSnapshotRef = useRef<EditorSnapshot>(makeInitialSnapshot(editLevel));
-  const historyRef = useRef<HistoryManager>(
-    createHistoryManager(initialSnapshotRef.current)
-  );
+  const {
+    snapshot,
+    historyEntries,
+    historyIndex,
+    canUndo,
+    canRedo,
+    updateSnapshot,
+    pushHistory,
+    undo,
+    redo,
+    goTo,
+    resetFromLevel,
+    getHistoryManager,
+  } = useEditorHistory(editLevel);
 
-  const [name, setName] = useState(initialSnapshotRef.current.name);
-  const [description, setDescription] = useState(initialSnapshotRef.current.description);
-  const [difficulty, setDifficulty] = useState(initialSnapshotRef.current.difficulty);
-  const [width, setWidth] = useState(initialSnapshotRef.current.width);
-  const [height, setHeight] = useState(initialSnapshotRef.current.height);
-  const [grid, setGrid] = useState(initialSnapshotRef.current.grid);
-  const [start, setStart] = useState<Position>(initialSnapshotRef.current.start);
-  const [startDirection, setStartDirection] = useState<Direction>(initialSnapshotRef.current.startDirection);
-  const [goal, setGoal] = useState<Position>(initialSnapshotRef.current.goal);
-  const [stars, setStars] = useState<Position[]>(initialSnapshotRef.current.stars);
-  const [allowedBlocks, setAllowedBlocks] = useState<BlockType[]>(initialSnapshotRef.current.allowedBlocks);
   const [tool, setTool] = useState<EditorTool>('wall');
   const [errors, setErrors] = useState<string[]>([]);
   const [importText, setImportText] = useState('');
   const [showImport, setShowImport] = useState(false);
-  const [hint, setHint] = useState(initialSnapshotRef.current.hint);
-
-  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(
-    historyRef.current.getEntries()
-  );
-  const [historyIndex, setHistoryIndex] = useState(
-    historyRef.current.getCurrentIndex()
-  );
 
   interface ToastItem {
     id: number;
@@ -120,74 +88,6 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
   );
 
   useEffect(() => {
-    const unsubscribe = historyRef.current.subscribe(() => {
-      setHistoryEntries(historyRef.current.getEntries());
-      setHistoryIndex(historyRef.current.getCurrentIndex());
-    });
-    return unsubscribe;
-  }, []);
-
-  const getCurrentSnapshot = useCallback((): EditorSnapshot => ({
-    name,
-    description,
-    difficulty,
-    width,
-    height,
-    grid,
-    start,
-    startDirection,
-    goal,
-    stars,
-    allowedBlocks,
-    hint,
-  }), [name, description, difficulty, width, height, grid, start, startDirection, goal, stars, allowedBlocks, hint]);
-
-  const applySnapshot = useCallback((snap: EditorSnapshot) => {
-    setName(snap.name);
-    setDescription(snap.description);
-    setDifficulty(snap.difficulty);
-    setWidth(snap.width);
-    setHeight(snap.height);
-    setGrid(snap.grid);
-    setStart(snap.start);
-    setStartDirection(snap.startDirection);
-    setGoal(snap.goal);
-    setStars(snap.stars);
-    setAllowedBlocks(snap.allowedBlocks);
-    setHint(snap.hint);
-  }, []);
-
-  const pushHistory = useCallback((label: string, icon: string) => {
-    const snap = getCurrentSnapshot();
-    historyRef.current.push(label, icon, snap);
-  }, [getCurrentSnapshot]);
-
-  const handleUndo = useCallback(() => {
-    const snap = historyRef.current.undo();
-    if (snap) {
-      applySnapshot(snap);
-      showToast('已撤销', 'info');
-    }
-  }, [applySnapshot, showToast]);
-
-  const handleRedo = useCallback(() => {
-    const snap = historyRef.current.redo();
-    if (snap) {
-      applySnapshot(snap);
-      showToast('已重做', 'info');
-    }
-  }, [applySnapshot, showToast]);
-
-  const handleGoTo = useCallback((index: number) => {
-    const snap = historyRef.current.goTo(index);
-    if (snap) {
-      applySnapshot(snap);
-      const entry = historyRef.current.getEntries()[index];
-      showToast(`已回到: ${entry.label}`, 'info');
-    }
-  }, [applySnapshot, showToast]);
-
-  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -195,36 +95,52 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
       const isCtrl = e.ctrlKey || e.metaKey;
       if (isCtrl && e.key === 'z' && !e.shiftKey) {
         e.preventDefault();
-        handleUndo();
+        undo();
+        showToast('已撤销', 'info');
       } else if ((isCtrl && e.key === 'y') || (isCtrl && e.shiftKey && e.key === 'Z')) {
         e.preventDefault();
-        handleRedo();
+        redo();
+        showToast('已重做', 'info');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [undo, redo, showToast]);
+
+  const handleUndo = useCallback(() => {
+    undo();
+    showToast('已撤销', 'info');
+  }, [undo, showToast]);
+
+  const handleRedo = useCallback(() => {
+    redo();
+    showToast('已重做', 'info');
+  }, [redo, showToast]);
+
+  const handleGoTo = useCallback((index: number) => {
+    goTo(index);
+    const entry = getHistoryManager().getEntries()[index];
+    if (entry) showToast(`已回到: ${entry.label}`, 'info');
+  }, [goTo, getHistoryManager, showToast]);
 
   const handleResize = useCallback(
     (newWidth: number, newHeight: number) => {
-      const resizedGrid = resizeEditorGrid(grid, width, height, newWidth, newHeight);
-      const clampedStart = clampPosition(start, newWidth, newHeight);
-      const clampedGoal = clampPosition(goal, newWidth, newHeight);
-      const filteredStars = stars.filter((s) => s.x < newWidth && s.y < newHeight);
+      const resizedGrid = resizeEditorGrid(snapshot.grid, snapshot.width, snapshot.height, newWidth, newHeight);
+      const clampedStart = clampPosition(snapshot.start, newWidth, newHeight);
+      const clampedGoal = clampPosition(snapshot.goal, newWidth, newHeight);
+      const filteredStars = snapshot.stars.filter((s) => s.x < newWidth && s.y < newHeight);
 
-      setGrid(resizedGrid);
-      setWidth(newWidth);
-      setHeight(newHeight);
-      setStart(clampedStart);
-      setGoal(clampedGoal);
-      setStars(filteredStars);
-
-      pushHistory(
-        `调整地图大小 ${newWidth}x${newHeight}`,
-        '📐'
-      );
+      updateSnapshot({
+        grid: resizedGrid,
+        width: newWidth,
+        height: newHeight,
+        start: clampedStart,
+        goal: clampedGoal,
+        stars: filteredStars,
+      });
+      pushHistory(`调整地图大小 ${newWidth}x${newHeight}`, '📐');
     },
-    [grid, width, height, start, goal, stars, pushHistory]
+    [snapshot, updateSnapshot, pushHistory]
   );
 
   const handleCellClick = useCallback(
@@ -232,12 +148,12 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
       const result = handleEditorToolClick({
         tool,
         pos: { x, y },
-        grid,
-        start,
-        goal,
-        stars,
-        width,
-        height,
+        grid: snapshot.grid,
+        start: snapshot.start,
+        goal: snapshot.goal,
+        stars: snapshot.stars,
+        width: snapshot.width,
+        height: snapshot.height,
       });
 
       if (result.message) {
@@ -246,133 +162,116 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
 
       if (!result.consumed) return;
 
+      const partial: Partial<EditorSnapshot> = {};
       let changed = false;
       let actionLabel = '';
       let actionIcon = '✏️';
 
       if (result.grid) {
-        setGrid(result.grid);
+        partial.grid = result.grid;
         changed = true;
       }
       if (result.start) {
-        setStart(result.start);
+        partial.start = result.start;
         changed = true;
         actionLabel = `移动起点到 (${result.start.x},${result.start.y})`;
         actionIcon = '🚩';
       }
       if (result.goal) {
-        setGoal(result.goal);
+        partial.goal = result.goal;
         changed = true;
         actionLabel = `移动终点到 (${result.goal.x},${result.goal.y})`;
         actionIcon = '🏁';
       }
       if (result.stars) {
-        setStars(result.stars);
+        partial.stars = result.stars;
         changed = true;
       }
 
-      if (!actionLabel && result.message) {
-        actionLabel = result.message;
-      }
-      if (!actionLabel) {
-        actionLabel = `编辑 (${x},${y})`;
-      }
+      if (!actionLabel && result.message) actionLabel = result.message;
+      if (!actionLabel) actionLabel = `编辑 (${x},${y})`;
       if (tool === 'wall') actionIcon = '🧱';
       else if (tool === 'star') actionIcon = '⭐';
       else if (tool === 'pit') actionIcon = '🕳️';
       else if (tool === 'erase') actionIcon = '🧹';
 
       if (changed) {
+        updateSnapshot(partial);
         pushHistory(actionLabel, actionIcon);
       }
 
       if (errors.length > 0) setErrors([]);
     },
-    [tool, grid, start, goal, stars, width, height, errors.length, showToast, pushHistory]
+    [tool, snapshot, errors.length, showToast, updateSnapshot, pushHistory]
   );
 
-  const handleNameChange = useCallback((value: string) => {
-    setName(value);
-  }, []);
-
   const handleNameBlur = useCallback(() => {
-    const snap = historyRef.current.getCurrentSnapshot();
-    if (snap.name !== name) {
-      pushHistory(`修改关卡名称`, '📝');
+    const currentSnap = getHistoryManager().getCurrentSnapshot();
+    if (currentSnap.name !== snapshot.name) {
+      pushHistory('修改关卡名称', '📝');
     }
-  }, [name, pushHistory]);
-
-  const handleDescriptionChange = useCallback((value: string) => {
-    setDescription(value);
-  }, []);
+  }, [snapshot.name, pushHistory, getHistoryManager]);
 
   const handleDescriptionBlur = useCallback(() => {
-    const snap = historyRef.current.getCurrentSnapshot();
-    if (snap.description !== description) {
-      pushHistory(`修改关卡描述`, '📝');
+    const currentSnap = getHistoryManager().getCurrentSnapshot();
+    if (currentSnap.description !== snapshot.description) {
+      pushHistory('修改关卡描述', '📝');
     }
-  }, [description, pushHistory]);
-
-  const handleHintChange = useCallback((value: string) => {
-    setHint(value);
-  }, []);
+  }, [snapshot.description, pushHistory, getHistoryManager]);
 
   const handleHintBlur = useCallback(() => {
-    const snap = historyRef.current.getCurrentSnapshot();
-    if (snap.hint !== hint) {
-      pushHistory(`修改提示信息`, '💡');
+    const currentSnap = getHistoryManager().getCurrentSnapshot();
+    if (currentSnap.hint !== snapshot.hint) {
+      pushHistory('修改提示信息', '💡');
     }
-  }, [hint, pushHistory]);
+  }, [snapshot.hint, pushHistory, getHistoryManager]);
 
   const handleDifficultyChange = useCallback((value: number) => {
-    setDifficulty(value);
+    updateSnapshot({ difficulty: value });
     pushHistory(`设置难度 ${value}`, '🎯');
-  }, [pushHistory]);
+  }, [updateSnapshot, pushHistory]);
 
   const handleStartDirectionChange = useCallback((dir: Direction) => {
-    setStartDirection(dir);
-    pushHistory(`设置起始方向`, DIRECTIONS[dir].icon);
-  }, [pushHistory]);
+    updateSnapshot({ startDirection: dir });
+    pushHistory('设置起始方向', DIRECTIONS[dir].icon);
+  }, [updateSnapshot, pushHistory]);
 
   const handleAllowedBlocksToggle = useCallback((type: BlockType, checked: boolean) => {
     const newBlocks = checked
-      ? [...allowedBlocks, type]
-      : allowedBlocks.filter((b) => b !== type);
-    setAllowedBlocks(newBlocks);
+      ? [...snapshot.allowedBlocks, type]
+      : snapshot.allowedBlocks.filter((b) => b !== type);
+    updateSnapshot({ allowedBlocks: newBlocks });
     const config = BLOCK_CONFIGS[type];
-    pushHistory(
-      `${checked ? '启用' : '禁用'}指令块: ${config.label}`,
-      config.icon
-    );
-  }, [allowedBlocks, pushHistory]);
+    pushHistory(`${checked ? '启用' : '禁用'}指令块: ${config.label}`, config.icon);
+  }, [snapshot.allowedBlocks, updateSnapshot, pushHistory]);
 
   const handleAllowedBlocksSelectAll = useCallback(() => {
-    setAllowedBlocks(ALL_BLOCK_TYPES);
+    updateSnapshot({ allowedBlocks: [...ALL_BLOCK_TYPES] });
     pushHistory('全选指令块', '✅');
-  }, [pushHistory]);
+  }, [updateSnapshot, pushHistory]);
 
   const handleAllowedBlocksClear = useCallback(() => {
-    setAllowedBlocks([]);
+    updateSnapshot({ allowedBlocks: [] });
     pushHistory('清空指令块', '🗑️');
-  }, [pushHistory]);
+  }, [updateSnapshot, pushHistory]);
 
   const level: Level = useMemo(
     () => ({
       id: editLevel?.id || `custom-${uuidv4().slice(0, 8)}`,
-      name,
-      description,
-      difficulty,
-      width,
-      height,
-      grid,
-      start,
-      startDirection,
-      goal,
-      stars,
-      allowedBlocks,
-      hint: hint || undefined,
+      name: snapshot.name,
+      description: snapshot.description,
+      difficulty: snapshot.difficulty,
+      width: snapshot.width,
+      height: snapshot.height,
+      grid: snapshot.grid,
+      start: snapshot.start,
+      startDirection: snapshot.startDirection,
+      goal: snapshot.goal,
+      stars: snapshot.stars,
+      allowedBlocks: snapshot.allowedBlocks,
+      hint: snapshot.hint || undefined,
     }),
-    [editLevel, name, description, difficulty, width, height, grid, start, startDirection, goal, stars, allowedBlocks, hint]
+    [editLevel, snapshot]
   );
 
   const runValidation = (): boolean => {
@@ -411,23 +310,7 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
   const handleImport = () => {
     const imported = importLevelFromJson(importText);
     if (imported) {
-      const newSnap: EditorSnapshot = {
-        name: imported.name,
-        description: imported.description,
-        difficulty: imported.difficulty,
-        width: imported.width,
-        height: imported.height,
-        grid: imported.grid,
-        start: imported.start,
-        startDirection: imported.startDirection,
-        goal: imported.goal,
-        stars: imported.stars,
-        allowedBlocks: imported.allowedBlocks,
-        hint: imported.hint || '',
-      };
-      applySnapshot(newSnap);
-      historyRef.current.reset(newSnap);
-      pushHistory('导入关卡数据', '📥');
+      resetFromLevel(imported);
       setShowImport(false);
       setImportText('');
       alert('关卡导入成功！');
@@ -435,9 +318,6 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
       alert('导入失败，请检查JSON格式是否正确。');
     }
   };
-
-  const canUndo = historyRef.current.canUndo();
-  const canRedo = historyRef.current.canRedo();
 
   return (
     <div className="min-h-screen py-6 px-4 relative">
@@ -539,8 +419,8 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                     <label className="text-sm text-gray-600 block mb-1">关卡名称</label>
                     <input
                       type="text"
-                      value={name}
-                      onChange={(e) => handleNameChange(e.target.value)}
+                      value={snapshot.name}
+                      onChange={(e) => updateSnapshot({ name: e.target.value })}
                       onBlur={handleNameBlur}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
                       placeholder="输入关卡名称"
@@ -549,8 +429,8 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                   <div>
                     <label className="text-sm text-gray-600 block mb-1">描述</label>
                     <textarea
-                      value={description}
-                      onChange={(e) => handleDescriptionChange(e.target.value)}
+                      value={snapshot.description}
+                      onChange={(e) => updateSnapshot({ description: e.target.value })}
                       onBlur={handleDescriptionBlur}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none resize-none"
                       rows={2}
@@ -560,8 +440,8 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                   <div>
                     <label className="text-sm text-gray-600 block mb-1">提示（可选）</label>
                     <textarea
-                      value={hint}
-                      onChange={(e) => handleHintChange(e.target.value)}
+                      value={snapshot.hint}
+                      onChange={(e) => updateSnapshot({ hint: e.target.value })}
                       onBlur={handleHintBlur}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none resize-none"
                       rows={2}
@@ -570,13 +450,13 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                   </div>
                   <div>
                     <label className="text-sm text-gray-600 block mb-1">
-                      难度：{difficulty}
+                      难度：{snapshot.difficulty}
                     </label>
                     <input
                       type="range"
                       min={1}
                       max={8}
-                      value={difficulty}
+                      value={snapshot.difficulty}
                       onChange={(e) => handleDifficultyChange(parseInt(e.target.value))}
                       className="w-full"
                     />
@@ -597,11 +477,11 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                       type="number"
                       min={3}
                       max={20}
-                      value={width}
+                      value={snapshot.width}
                       onChange={(e) =>
                         handleResize(
                           Math.max(3, Math.min(20, parseInt(e.target.value) || 3)),
-                          height
+                          snapshot.height
                         )
                       }
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 outline-none"
@@ -613,10 +493,10 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                       type="number"
                       min={3}
                       max={20}
-                      value={height}
+                      value={snapshot.height}
                       onChange={(e) =>
                         handleResize(
-                          width,
+                          snapshot.width,
                           Math.max(3, Math.min(20, parseInt(e.target.value) || 3))
                         )
                       }
@@ -632,7 +512,7 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                         key={dir}
                         onClick={() => handleStartDirectionChange(dir)}
                         className={`p-2 rounded-lg text-lg transition-all
-                          ${startDirection === dir
+                          ${snapshot.startDirection === dir
                             ? 'bg-primary-500 text-white shadow-md'
                             : 'bg-white border border-gray-200 hover:border-primary-300'
                           }`}
@@ -649,7 +529,7 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                 <div className="space-y-2 max-h-60 overflow-y-auto">
                   {ALL_BLOCK_TYPES.map((type) => {
                     const config = BLOCK_CONFIGS[type];
-                    const checked = allowedBlocks.includes(type);
+                    const checked = snapshot.allowedBlocks.includes(type);
                     return (
                       <label
                         key={type}
@@ -694,13 +574,13 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
 
                 <div className="my-4">
                   <EditorGrid
-                    width={width}
-                    height={height}
-                    grid={grid}
-                    start={start}
-                    goal={goal}
-                    stars={stars}
-                    startDirection={startDirection}
+                    width={snapshot.width}
+                    height={snapshot.height}
+                    grid={snapshot.grid}
+                    start={snapshot.start}
+                    goal={snapshot.goal}
+                    stars={snapshot.stars}
+                    startDirection={snapshot.startDirection}
                     tool={tool}
                     onCellClick={handleCellClick}
                   />
@@ -709,15 +589,15 @@ export const LevelEditor: React.FC<LevelEditorProps> = ({
                 <div className="mt-4 flex flex-wrap gap-4 justify-center text-sm text-gray-600 bg-white rounded-lg py-3">
                   <span className="flex items-center gap-1.5">
                     <span className="w-3 h-3 rounded bg-blue-100 border border-dashed border-blue-400" />
-                    起点 ({start.x}, {start.y})
+                    起点 ({snapshot.start.x}, {snapshot.start.y})
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="w-3 h-3 rounded bg-emerald-400" />
-                    终点 ({goal.x}, {goal.y})
+                    终点 ({snapshot.goal.x}, {snapshot.goal.y})
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="text-yellow-400">★</span>
-                    星星 {stars.length}颗
+                    星星 {snapshot.stars.length}颗
                   </span>
                 </div>
               </div>
