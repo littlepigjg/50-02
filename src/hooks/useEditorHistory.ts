@@ -55,37 +55,77 @@ export interface EditorHistoryHook {
   getHistoryManager: () => HistoryManager;
 }
 
+function snapshotKey(level?: Level): string {
+  if (!level) return `new-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return `lvl-${level.id}`;
+}
+
 export function useEditorHistory(initialLevel?: Level): EditorHistoryHook {
-  const initialSnap = useRef(levelToSnapshot(initialLevel));
-  const historyRef = useRef<HistoryManager>(
-    createHistoryManager(initialSnap.current)
-  );
-  const lastLevelIdRef = useRef<string | undefined>(initialLevel?.id);
+  const historyRef = useRef<HistoryManager | null>(null);
+  const sessionKeyRef = useRef<string>('');
+
+  const ensureManager = useCallback((level?: Level): HistoryManager => {
+    const key = snapshotKey(level);
+    if (historyRef.current && sessionKeyRef.current === key) {
+      return historyRef.current;
+    }
+    const snap = levelToSnapshot(level);
+    historyRef.current = createHistoryManager(snap);
+    sessionKeyRef.current = key;
+    return historyRef.current;
+  }, []);
+
+  const resetManager = useCallback((level?: Level): HistoryManager => {
+    const snap = levelToSnapshot(level);
+    const key = snapshotKey(level);
+    if (historyRef.current) {
+      historyRef.current.reset(snap);
+    } else {
+      historyRef.current = createHistoryManager(snap);
+    }
+    sessionKeyRef.current = key;
+    return historyRef.current;
+  }, []);
+
+  const mgrInitial = ensureManager(initialLevel);
 
   const [snapshot, setSnapshot] = useState<EditorSnapshot>(
-    () => deepCloneSnapshot(initialSnap.current)
+    () => deepCloneSnapshot(mgrInitial.getCurrentSnapshot())
   );
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(
-    historyRef.current.getEntries()
+    mgrInitial.getEntries()
   );
   const [historyIndex, setHistoryIndex] = useState(
-    historyRef.current.getCurrentIndex()
+    mgrInitial.getCurrentIndex()
   );
 
+  const mgr = historyRef.current!;
+
   useEffect(() => {
-    const unsubscribe = historyRef.current.subscribe(() => {
-      setHistoryEntries(historyRef.current.getEntries());
-      setHistoryIndex(historyRef.current.getCurrentIndex());
+    const current = historyRef.current;
+    if (!current) return;
+    const unsubscribe = current.subscribe(() => {
+      setHistoryEntries(current.getEntries());
+      setHistoryIndex(current.getCurrentIndex());
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    const newMgr = resetManager(initialLevel);
+    setSnapshot(deepCloneSnapshot(newMgr.getCurrentSnapshot()));
+    setHistoryEntries(newMgr.getEntries());
+    setHistoryIndex(newMgr.getCurrentIndex());
+  }, [initialLevel, resetManager]);
 
   const updateSnapshot = useCallback((partial: Partial<EditorSnapshot>) => {
     setSnapshot((prev) => ({ ...prev, ...partial }));
   }, []);
 
   const pushHistory = useCallback((label: string, icon: string) => {
-    historyRef.current.push(label, icon, snapshot);
+    if (historyRef.current) {
+      historyRef.current.push(label, icon, snapshot);
+    }
   }, [snapshot]);
 
   const applySnapshot = useCallback((snap: EditorSnapshot) => {
@@ -93,39 +133,32 @@ export function useEditorHistory(initialLevel?: Level): EditorHistoryHook {
   }, []);
 
   const undo = useCallback(() => {
+    if (!historyRef.current) return;
     const snap = historyRef.current.undo();
     if (snap) applySnapshot(snap);
   }, [applySnapshot]);
 
   const redo = useCallback(() => {
+    if (!historyRef.current) return;
     const snap = historyRef.current.redo();
     if (snap) applySnapshot(snap);
   }, [applySnapshot]);
 
   const goTo = useCallback((index: number) => {
+    if (!historyRef.current) return;
     const snap = historyRef.current.goTo(index);
     if (snap) applySnapshot(snap);
   }, [applySnapshot]);
 
   const resetFromLevel = useCallback((editLevel?: Level) => {
-    const newSnap = levelToSnapshot(editLevel);
-    historyRef.current.reset(newSnap);
-    setSnapshot(deepCloneSnapshot(newSnap));
-    lastLevelIdRef.current = editLevel?.id;
-  }, []);
+    const newMgr = resetManager(editLevel);
+    setSnapshot(deepCloneSnapshot(newMgr.getCurrentSnapshot()));
+    setHistoryEntries(newMgr.getEntries());
+    setHistoryIndex(newMgr.getCurrentIndex());
+  }, [resetManager]);
 
-  useEffect(() => {
-    const currentLevelId = initialLevel?.id;
-    if (currentLevelId !== lastLevelIdRef.current) {
-      lastLevelIdRef.current = currentLevelId;
-      const newSnap = levelToSnapshot(initialLevel);
-      historyRef.current.reset(newSnap);
-      setSnapshot(deepCloneSnapshot(newSnap));
-    }
-  }, [initialLevel]);
-
-  const canUndo = historyRef.current.canUndo();
-  const canRedo = historyRef.current.canRedo();
+  const canUndo = mgr.canUndo();
+  const canRedo = mgr.canRedo();
 
   return {
     snapshot,
@@ -139,6 +172,6 @@ export function useEditorHistory(initialLevel?: Level): EditorHistoryHook {
     redo,
     goTo,
     resetFromLevel,
-    getHistoryManager: () => historyRef.current,
+    getHistoryManager: () => mgr,
   };
 }

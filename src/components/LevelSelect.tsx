@@ -6,6 +6,7 @@ import { loadProgress, isLevelUnlocked } from '../engine/storage';
 interface LevelSelectProps {
   onSelectLevel: (level: Level) => void;
   onOpenEditor: () => void;
+  onEditLevel: (level: Level) => void;
   onImportLevel: () => void;
   customLevels: Level[];
 }
@@ -32,6 +33,7 @@ const DifficultyBadge: React.FC<{ difficulty: number }> = ({ difficulty }) => {
 export const LevelSelect: React.FC<LevelSelectProps> = ({
   onSelectLevel,
   onOpenEditor,
+  onEditLevel,
   onImportLevel,
   customLevels,
 }) => {
@@ -195,9 +197,23 @@ export const LevelSelect: React.FC<LevelSelectProps> = ({
                           <span className="text-xs text-gray-400">无星</span>
                         )}
                       </div>
-                      {completed && (
-                        <span className="text-green-500 text-sm">✓</span>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {completed && (
+                          <span className="text-green-500 text-sm">✓</span>
+                        )}
+                        {isCustom && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEditLevel(level);
+                            }}
+                            className="text-xs bg-gray-100 hover:bg-primary-100 text-gray-600 hover:text-primary-700 px-2 py-0.5 rounded transition-colors"
+                            title="编辑此关卡"
+                          >
+                            ✎ 编辑
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </button>
                 );

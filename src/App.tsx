@@ -80,6 +80,7 @@ const App: React.FC = () => {
   const [customLevels, setCustomLevels] = useState<Level[]>([]);
   const [showImport, setShowImport] = useState(false);
   const [editLevel, setEditLevel] = useState<Level | undefined>(undefined);
+  const [editorSessionKey, setEditorSessionKey] = useState(0);
 
   useEffect(() => {
     setCustomLevels(loadCustomLevels());
@@ -118,6 +119,13 @@ const App: React.FC = () => {
 
   const handleOpenEditor = () => {
     setEditLevel(undefined);
+    setEditorSessionKey((k) => k + 1);
+    setMode('editor');
+  };
+
+  const handleEditLevel = (level: Level) => {
+    setEditLevel(level);
+    setEditorSessionKey((k) => k + 1);
     setMode('editor');
   };
 
@@ -134,6 +142,7 @@ const App: React.FC = () => {
         <LevelSelect
           onSelectLevel={handleSelectLevel}
           onOpenEditor={handleOpenEditor}
+          onEditLevel={handleEditLevel}
           onImportLevel={() => setShowImport(true)}
           customLevels={customLevels}
         />
@@ -155,8 +164,10 @@ const App: React.FC = () => {
 
       {mode === 'editor' && (
         <LevelEditor
+          key={editorSessionKey}
           onBack={() => {
             setMode('menu');
+            setEditLevel(undefined);
             refreshCustomLevels();
           }}
           onPlayLevel={(level) => {
